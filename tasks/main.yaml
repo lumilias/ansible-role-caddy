@@ -1,19 +1,19 @@
 ---
-
-- name: is caddy binary present
-  stat:
-    path: "{{ caddy_binary_path }}"
-  register: caddy_installed
+- name: Install GeoIP databases
+  ansible.builtin.include_tasks:
+    file: geoip.yaml
+  when: caddy_geoip_enabled | bool
 
 # Caddy does not ship plugins by default, so this role builds its own binary
-# with xcaddy and the required plugin packages for the runtime you need.
-# The default build includes the cloudflare DNS plugin, transform encoder,
-# and rate limit support.
-- name: install caddy
-  include_tasks:
+# with xcaddy and the required plugin packages. See caddy_required_plugins.
+- name: Install caddy
+  ansible.builtin.include_tasks:
     file: install.yaml
-  #when: caddy_installed == false
 
-- name: configure caddy
-  include_tasks:
+- name: Configure caddy
+  ansible.builtin.include_tasks:
     file: configure.yaml
+
+- name: Manage caddy service
+  ansible.builtin.include_tasks:
+    file: service.yaml

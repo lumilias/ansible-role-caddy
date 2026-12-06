@@ -9,13 +9,16 @@ Ubuntu 24.04.
 ## What the role does
 
 - Installs build dependencies for `xcaddy`
-- Installs `geoipupdate` and configures weekly GeoIP database updates
-- Downloads the latest Caddy release and builds Caddy with `xcaddy` when Caddy
-  is missing, outdated, or lacks a required module
-- Creates the `caddy` user and group
-- Installs `/etc/systemd/system/caddy.service`
-- Writes `/etc/caddy/Caddyfile`
-- Creates `/var/log/caddy` and starts/restarts Caddy
+- When GeoIP is enabled, installs `geoipupdate` (verified against the release
+  checksums) and configures weekly GeoIP database updates
+- Builds Caddy with `xcaddy` when Caddy is missing, is not the version in
+  `caddy_version`, or lacks a required module
+- Creates the `caddy` system user and group, with its home in `/var/lib/caddy`
+- Creates the log directories and log files for every site
+- Writes and validates `/etc/caddy/Caddyfile` (mode `0640`, group `caddy`)
+- Installs `/etc/systemd/system/caddy.service`, then enables and starts Caddy
+- Reloads Caddy gracefully when the Caddyfile changes, and restarts it when the
+  binary or unit file changes
 
 Caddy is built with these modules:
 
@@ -29,11 +32,11 @@ new certificates and certificate renewals.
 
 ## Requirements
 
-- Ansible 2.4 or newer
-- A Debian/Ubuntu or RHEL-based target
+- ansible-core 2.14 or newer
+- A Debian/Ubuntu or RHEL-based target with systemd
 - `become: true`
 - Internet access on the target for GitHub and Go package downloads
-- MaxMind account credentials and a GeoIP version
+- MaxMind account credentials and a GeoIP version, when GeoIP is enabled
 
 ## Installation
 
@@ -112,7 +115,20 @@ The `tls_provider` on an endpoint must match a `provider` in
 | `caddyfile_path` | `/etc/caddy` | Directory containing `Caddyfile` |
 | `caddy_user` | `caddy` | System user that runs Caddy |
 | `caddy_group` | `caddy` | System group for Caddy |
+| `caddy_home` | `/var/lib/caddy` | Home of the `caddy` user, where Caddy stores certificates and ACME state |
 | `caddy_log_path` | `/var/log/caddy` | Caddy log directory |
+
+### Versions and global options
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `caddy_version` | `latest` | Caddy release to build: `latest` or a tag such as `v2.10.0` |
+| `caddy_xcaddy_version` | `latest` | xcaddy release to install: `latest` or a tag such as `v0.4.4` |
+| `caddy_acme_email` | `""` | Optional email address for ACME account registration |
+
+With `caddy_version: latest`, the role asks the GitHub API for the newest
+release on every run and rebuilds when a new one appears. Pin a tag to avoid
+unplanned upgrades and to stop depending on the GitHub API.
 
 ### Caddy plugins
 
@@ -121,6 +137,9 @@ The `tls_provider` on an endpoint must match a `provider` in
 | `caddy_required_plugins` | Cloudflare, transform, rate limit, and geoblock modules | Go packages and module names used to check and build Caddy |
 | `caddy_build_dependencies` | Build tools for Debian, RedHat, or the Debian fallback | Packages required to install `xcaddy` and build Caddy |
 | `caddy_build_gopath` | `/root/go` | `GOPATH` on the managed host where `xcaddy` is installed and Caddy is built |
+
+Builds run with `GOTOOLCHAIN=auto`, so Go downloads a newer toolchain when the
+distribution's Go package is older than Caddy requires.
 
 Overrides should include both `package` and `module` keys:
 
@@ -140,6 +159,9 @@ caddy_required_plugins:
 | `challenge_type` | Yes | Caddy ACME challenge type, normally `dns` |
 | `provider_api_token` | Yes | DNS provider API credential |
 | `resolver_ip` | No | DNS resolver used for the ACME DNS challenge |
+
+The API token is written into the Caddyfile, which the role makes readable only
+by root and the `caddy` group. Keep the token itself in Ansible Vault.
 
 Example:
 
@@ -172,8 +194,9 @@ Wildcard domains with no matching `wildcard_endpoints` route are aborted.
 
 ### GeoIP and geoblocking
 
-The role always installs and updates MaxMind GeoIP data. The following variables
-must therefore be provided:
+GeoIP installation is controlled by `caddy_geoip_enabled`, which defaults to
+`true` when `caddy_geoblock` is defined and `false` otherwise. When it is
+enabled, these variables are required:
 
 | Variable | Purpose |
 |---|---|
@@ -182,8 +205,9 @@ must therefore be provided:
 | `maxmind_license_key` | MaxMind license key |
 | `maxmind_edition_ids` | Edition list used by GeoIP Update, such as `GeoLite2-Country` |
 
-The role writes `/etc/GeoIP.conf`, runs `geoipupdate` once, and schedules a
-weekly update at 03:00 on Mondays.
+The role writes `/etc/GeoIP.conf`, runs `geoipupdate` once if the first
+edition's database is missing from `caddy_geoip_database_dir` (default
+`/usr/share/GeoIP`), and schedules a weekly update at 03:00 on Mondays.
 
 `caddy_geoblock` is optional. When present, its configuration is added to every
 regular and wildcard endpoint. Supported keys include:
@@ -211,7 +235,28 @@ other list-valued options are joined into one geoblock directive per option.
 
 ## Logs
 
-- Caddy runtime log: `/var/log/caddy/caddy.log`
-- Regular endpoint access log: `/var/log/caddy/<fqdn>/access.log`
-- Wildcard endpoint access log:
-  `/var/log/caddy/<wildcard_endpoint.fqdn>/access.log`
+Paths are relative to `caddy_log_path` (default `/var/log/caddy`):
+
+- Caddy runtime log: `caddy.log`
+- Regular endpoint access log: `<fqdn>/access.log`
+- Wildcard endpoint access log: `<wildcard_endpoint.fqdn>/access.log`
+
+## Upgrading from earlier versions
+
+- The `caddy` user is now a system user with its home in `caddy_home`
+  (`/var/lib/caddy`). If the user already existed with a different home, Caddy
+  will look for certificates in the new location and obtain new ones. To keep
+  the old ones, move `<old home>/.local/share/caddy` to
+  `/var/lib/caddy/.local/share/caddy` before running the role.
+- GeoIP is no longer installed unless `caddy_geoblock` is defined or
+  `caddy_geoip_enabled: true` is set.
+- Wildcard route matchers are now named after the full hostname
+  (`@service1_local_example_com` instead of `@service1`).
+
+## Testing
+
+```shell
+pip install ansible-core ansible-lint yamllint molecule "molecule-plugins[docker]"
+yamllint . && ansible-lint
+molecule test
+```

@@ -1,9 +1,11 @@
+---
 galaxy_info:
   role_name: caddy
+  namespace: lumilias
   author: ironicbadger
-  description: Ansible role for Caddy
+  description: Ansible role that builds Caddy with plugins and configures it as a reverse proxy
   license: MIT
-  min_ansible_version: "2.4"
+  min_ansible_version: "2.14"
 
   platforms:
     - name: Debian

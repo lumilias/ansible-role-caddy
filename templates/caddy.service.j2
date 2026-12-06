@@ -1,3 +1,5 @@
+# {{ ansible_managed }}
+#
 # caddy.service
 #
 # For using Caddy with a config file.
@@ -23,8 +25,8 @@ Requires=network-online.target
 Type=notify
 User={{ caddy_user }}
 Group={{ caddy_group }}
-ExecStart={{ caddy_binary_path }} run --environ --config /etc/caddy/Caddyfile
-ExecReload={{ caddy_binary_path }} reload --config /etc/caddy/Caddyfile --force
+ExecStart={{ caddy_binary_path }} run --environ --config {{ caddyfile_path }}/Caddyfile
+ExecReload={{ caddy_binary_path }} reload --config {{ caddyfile_path }}/Caddyfile --force
 TimeoutStopSec=5s
 LimitNOFILE=1048576
 PrivateTmp=true

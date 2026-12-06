@@ -1,11 +1,58 @@
 ---
-- name: ensure destination for caddyfile file exists
-  file:
+- name: Ensure caddyfile directory exists
+  ansible.builtin.file:
     path: "{{ caddyfile_path }}"
     state: directory
+    owner: root
+    group: "{{ caddy_group }}"
+    mode: "0750"
 
-- name: write caddyfile file
-  template:
-    src: ../templates/Caddyfile.j2
+- name: Set per-site log directories
+  ansible.builtin.set_fact:
+    _caddy_site_log_dirs: "{{ _caddy_site_log_fqdns | map('regex_replace', '^', caddy_log_path ~ '/') | list }}"
+  vars:
+    _caddy_site_log_fqdns: >-
+      {{ (caddy_endpoints | default([])
+          | rejectattr('fqdn', 'match', '^[*]') | map(attribute='fqdn') | list)
+         + (caddy_endpoints | default([])
+          | selectattr('fqdn', 'match', '^[*]')
+          | selectattr('wildcard_endpoints', 'defined')
+          | map(attribute='wildcard_endpoints') | flatten
+          | map(attribute='fqdn') | list) }}
+
+- name: Create caddy log directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ caddy_user }}"
+    group: "{{ caddy_group }}"
+    mode: "0755"
+  loop: "{{ [caddy_log_path] + _caddy_site_log_dirs }}"
+
+# Pre-create log files as the caddy user. Caddyfile validation runs as root
+# and would otherwise create them owned by root, which Caddy cannot write to.
+- name: Create caddy log files
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: touch
+    owner: "{{ caddy_user }}"
+    group: "{{ caddy_group }}"
+    mode: "0644"
+    access_time: preserve
+    modification_time: preserve
+  loop: >-
+    {{ [caddy_log_path ~ '/caddy.log']
+       + (_caddy_site_log_dirs | map('regex_replace', '$', '/access.log') | list) }}
+
+# The Caddyfile can contain DNS provider credentials, so keep it out of diffs
+# and readable only by root and the caddy group.
+- name: Write caddyfile
+  ansible.builtin.template:
+    src: Caddyfile.j2
     dest: "{{ caddyfile_path }}/Caddyfile"
-  notify: restart caddy
+    owner: root
+    group: "{{ caddy_group }}"
+    mode: "0640"
+    validate: "{{ caddy_binary_path }} validate --adapter caddyfile --config %s"
+  diff: false
+  notify: Reload caddy

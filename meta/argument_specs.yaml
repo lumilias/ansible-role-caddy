@@ -1,0 +1,134 @@
+---
+argument_specs:
+  main:
+    short_description: Build, install and configure Caddy as a reverse proxy
+    options:
+      caddy_binary_path:
+        type: path
+        default: /usr/local/bin/caddy
+        description: Caddy executable.
+      caddyfile_path:
+        type: path
+        default: /etc/caddy
+        description: Directory containing the Caddyfile.
+      caddy_user:
+        type: str
+        default: caddy
+        description: System user that runs Caddy.
+      caddy_group:
+        type: str
+        default: caddy
+        description: System group for Caddy.
+      caddy_home:
+        type: path
+        default: /var/lib/caddy
+        description: Home directory of the Caddy user, where certificates are stored.
+      caddy_log_path:
+        type: path
+        default: /var/log/caddy
+        description: Caddy log directory.
+      caddy_version:
+        type: str
+        default: latest
+        description: Caddy release to build, either C(latest) or a tag such as C(v2.10.0).
+      caddy_xcaddy_version:
+        type: str
+        default: latest
+        description: xcaddy release to install, either C(latest) or a tag such as C(v0.4.4).
+      caddy_acme_email:
+        type: str
+        default: ""
+        description: Optional email address for ACME account registration.
+      caddy_build_gopath:
+        type: path
+        default: /root/go
+        description: GOPATH on the managed host where xcaddy is installed and Caddy is built.
+      caddy_required_plugins:
+        type: list
+        elements: dict
+        description: Go packages and module names used to check and build Caddy.
+        options:
+          package:
+            type: str
+            required: true
+          module:
+            type: str
+            required: true
+      caddy_build_dependencies:
+        type: dict
+        description: Build packages keyed by OS family, with a C(Default) fallback.
+      caddy_geoip_enabled:
+        type: bool
+        description: Install GeoIP databases and schedule weekly updates. Defaults to true when C(caddy_geoblock) is defined.
+      caddy_geoip_database_dir:
+        type: path
+        default: /usr/share/GeoIP
+        description: Directory where geoipupdate stores databases.
+      geoip_version:
+        type: str
+        description: geoipupdate release version, such as C(7.1.0). Required when GeoIP is enabled.
+      maxmind_account_id:
+        type: str
+        description: MaxMind account ID. Required when GeoIP is enabled.
+      maxmind_license_key:
+        type: str
+        no_log: true
+        description: MaxMind license key. Required when GeoIP is enabled.
+      maxmind_edition_ids:
+        type: str
+        description: Space-separated GeoIP edition IDs, such as C(GeoLite2-Country). Required when GeoIP is enabled.
+      caddy_tls_providers:
+        type: list
+        elements: dict
+        description: Named Caddy TLS snippets referenced by endpoints.
+        options:
+          provider:
+            type: str
+            required: true
+          challenge_type:
+            type: str
+            required: true
+          provider_api_token:
+            type: str
+            required: true
+            no_log: true
+          resolver_ip:
+            type: str
+      caddy_endpoints:
+        type: list
+        elements: dict
+        description: HTTPS reverse-proxy sites.
+        options:
+          friendly_name:
+            type: str
+            required: true
+          fqdn:
+            type: str
+            required: true
+          upstream:
+            type: str
+          tls_insecure:
+            type: bool
+            default: false
+          tls_provider:
+            type: str
+            required: true
+          wildcard_endpoints:
+            type: list
+            elements: dict
+            options:
+              friendly_name:
+                type: str
+                required: true
+              fqdn:
+                type: str
+                required: true
+              upstream:
+                type: str
+                required: true
+              tls_insecure:
+                type: bool
+                default: false
+      caddy_geoblock:
+        type: dict
+        description: Geoblock options added to every site. See the README for supported keys.

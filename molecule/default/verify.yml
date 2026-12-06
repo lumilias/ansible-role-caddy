@@ -1,0 +1,57 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: List caddy modules
+      ansible.builtin.command:
+        cmd: /usr/local/bin/caddy list-modules
+      register: _modules
+      changed_when: false
+
+    - name: Check required modules are present
+      ansible.builtin.assert:
+        that:
+          - "'dns.providers.cloudflare' in _modules.stdout_lines"
+          - "'caddy.logging.encoders.transform' in _modules.stdout_lines"
+          - "'http.handlers.rate_limit' in _modules.stdout_lines"
+          - "'http.handlers.geoblock' in _modules.stdout_lines"
+
+    - name: Get caddy service state
+      ansible.builtin.systemd:
+        name: caddy
+      register: _service
+
+    - name: Check caddy is running and enabled
+      ansible.builtin.assert:
+        that:
+          - _service.status.ActiveState == 'active'
+          - _service.status.UnitFileState == 'enabled'
+
+    - name: Stat Caddyfile
+      ansible.builtin.stat:
+        path: /etc/caddy/Caddyfile
+      register: _caddyfile
+
+    - name: Check Caddyfile is not world-readable
+      ansible.builtin.assert:
+        that:
+          - _caddyfile.stat.mode == '0640'
+          - _caddyfile.stat.gr_name == 'caddy'
+
+    - name: Stat admin API socket
+      ansible.builtin.stat:
+        path: /run/caddy/admin.sock
+      register: _admin_socket
+
+    - name: Check the admin API listens on its unix socket
+      ansible.builtin.assert:
+        that:
+          - _admin_socket.stat.exists
+          - _admin_socket.stat.issock
+
+    - name: Reload caddy through the admin socket
+      ansible.builtin.systemd:
+        name: caddy
+        state: reloaded

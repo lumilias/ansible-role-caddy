@@ -1,0 +1,57 @@
+---
+driver:
+  name: docker
+platforms:
+  - name: ubuntu2404
+    image: geerlingguy/docker-ubuntu2404-ansible:latest
+    command: ""
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    cgroupns_mode: host
+    privileged: true
+    pre_build_image: true
+  - name: rockylinux9
+    image: geerlingguy/docker-rockylinux9-ansible:latest
+    command: ""
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    cgroupns_mode: host
+    privileged: true
+    pre_build_image: true
+provisioner:
+  name: ansible
+  inventory:
+    group_vars:
+      all:
+        # GeoIP needs MaxMind credentials, so it is not exercised here.
+        caddy_geoip_enabled: false
+        caddy_tls_providers:
+          - provider: cloudflare
+            challenge_type: dns
+            provider_api_token: "0000000000000000000000000000000000000000"
+        caddy_server_timeouts:
+          read_header: 10s
+        caddy_security_headers:
+          "?X-Content-Type-Options": nosniff
+          "-Server": ""
+        caddy_rate_limit:
+          paths: [/login]
+          methods: [POST]
+          events: 10
+          window: 5m
+        caddy_endpoints:
+          - friendly_name: App
+            fqdn: app.example.test
+            upstream: "127.0.0.1:8080"
+            tls_provider: cloudflare
+            allowed_remote_ips: [127.0.0.1/32]
+          - friendly_name: Wildcard
+            fqdn: "*.local.example.test"
+            tls_provider: cloudflare
+            wildcard_endpoints:
+              - friendly_name: Service 1
+                fqdn: service1.local.example.test
+                upstream: "127.0.0.1:8081"
+                tls_insecure: true
+verifier:
+  name: ansible

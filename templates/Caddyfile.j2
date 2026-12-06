@@ -1,127 +1,177 @@
 ## {{ ansible_managed }}
-
 {% macro render_geoblock(config) -%}
-    geoblock {
+geoblock {
 {% for option in ['db_path', 'allow_countries', 'allow_continents', 'allow_subdivisions', 'allow_cities', 'allow_asn', 'allow_asn_org', 'deny_countries', 'deny_continents', 'deny_subdivisions', 'deny_cities', 'deny_asn', 'deny_asn_org', 'allow_ip_ranges', 'deny_ip_ranges', 'blocked_status', 'blocked_message'] %}
 {% if config[option] is defined %}
 {% if option == 'db_path' and config[option] is not string %}
-{% for value in config[option] %}        {{ option }} {{ value }}
+{% for value in config[option] %}
+		{{ option }} {{ value }}
 {% endfor %}
-{% elif option == 'blocked_message' %}        {{ option }} "{{ config[option] | replace('"', '\\"') }}"
-{% elif config[option] is string or config[option] is not iterable %}        {{ option }} {{ config[option] }}
+{% elif option == 'blocked_message' %}
+		{{ option }} "{{ config[option] | replace('"', '\\"') }}"
+{% elif config[option] is string or config[option] is not iterable %}
+		{{ option }} {{ config[option] }}
 {% else %}
-    {{ option }} {{ config[option] | join(' ') }}
+		{{ option }} {{ config[option] | join(' ') }}
 {% endif %}
 {% endif %}
 {% endfor %}
-    }
+	}
 {%- endmacro %}
-
+{#
+  `log` is a site-level directive. Under a wildcard site, `hostnames` limits a
+  logger to one route's hostname.
+#}
+{% macro render_access_log(fqdn, indent, wildcard_route=false) -%}
+{{ indent }}log {
+{% if wildcard_route %}
+{{ indent }}	hostnames {{ fqdn }}
+{% endif %}
+{{ indent }}	format transform "{common_log}"
+{{ indent }}	output file {{ caddy_log_path }}/{{ fqdn }}/access.log {
+{{ indent }}		mode {{ caddy_log_mode }}
+{{ indent }}		roll_size 1mb
+{{ indent }}		roll_keep 3
+{{ indent }}	}
+{{ indent }}}
+{%- endmacro %}
+{% macro render_reverse_proxy(site, indent) -%}
+{% if site.tls_insecure | default(false) %}
+{{ indent }}reverse_proxy {{ site.upstream }} {
+{{ indent }}	transport http {
+{{ indent }}		tls_insecure_skip_verify
+{{ indent }}	}
+{{ indent }}}
+{%- else %}
+{{ indent }}reverse_proxy {{ site.upstream }}
+{%- endif %}
+{%- endmacro %}
+{#
+  Per-site protections. `site` is an endpoint (or a wildcard route merged over
+  its parent). Each block is rendered only when configured.
+#}
+{% macro render_protections(site, indent) -%}
+{% set name = site.fqdn | regex_replace('[^A-Za-z0-9]', '_') %}
+{% set allowed = site.allowed_remote_ips | default([]) %}
+{% set rate = site.rate_limit if site.rate_limit is defined else caddy_rate_limit %}
+{% set headers = caddy_security_headers if site.security_headers | default(true) else {} %}
+{% if allowed | length > 0 %}
+{{ indent }}@{{ name }}_untrusted_source not remote_ip {{ allowed | join(' ') }}
+{{ indent }}abort @{{ name }}_untrusted_source
+{% endif %}
+{% if rate and rate | length > 0 %}
+{{ indent }}rate_limit {
+{{ indent }}	zone {{ name }} {
+{% if rate.paths is defined or rate.methods is defined %}
+{{ indent }}		match {
+{% if rate.paths is defined %}
+{{ indent }}			path {{ rate.paths | join(' ') }}
+{% endif %}
+{% if rate.methods is defined %}
+{{ indent }}			method {{ rate.methods | join(' ') }}
+{% endif %}
+{{ indent }}		}
+{% endif %}
+{{ indent }}		key {client_ip}
+{{ indent }}		events {{ rate.events }}
+{{ indent }}		window {{ rate.window }}
+{{ indent }}	}
+{{ indent }}}
+{% endif %}
+{% if headers | length > 0 %}
+{{ indent }}header {
+{% for field, value in headers.items() %}
+{% if value is none or value | string | length == 0 %}
+{{ indent }}	{{ field }}
+{% else %}
+{{ indent }}	{{ field }} "{{ value | replace('"', '\\"') }}"
+{% endif %}
+{% endfor %}
+{{ indent }}}
+{% endif %}
+{%- endmacro %}
 {
-    key_type p384
-    log {
-        output file /var/log/caddy/caddy.log {
-            mode 0644
-            roll_size 1mb
-            roll_keep 3
-        }
-        format json
-    }
+{% if caddy_acme_email | default('') | length > 0 %}
+	email {{ caddy_acme_email }}
+{% endif %}
+{% if caddy_admin_socket | default('') | length > 0 %}
+	# Admin API on a unix socket, reachable only by the caddy user and group.
+	admin unix/{{ caddy_admin_socket }}
+{% endif %}
+	key_type p384
+	log {
+		output file {{ caddy_log_path }}/caddy.log {
+			mode {{ caddy_log_mode }}
+			roll_size 1mb
+			roll_keep 3
+		}
+		format json
+	}
+{% if caddy_trusted_proxies | length > 0 or caddy_server_timeouts | length > 0 %}
+	servers {
+{% if caddy_trusted_proxies | length > 0 %}
+		trusted_proxies static {{ caddy_trusted_proxies | join(' ') }}
+{% if caddy_client_ip_headers | length > 0 %}
+		client_ip_headers {{ caddy_client_ip_headers | join(' ') }}
+{% endif %}
+{% endif %}
+{% if caddy_server_timeouts | length > 0 %}
+		timeouts {
+{% for option, value in caddy_server_timeouts.items() %}
+			{{ option }} {{ value }}
+{% endfor %}
+		}
+{% endif %}
+	}
+{% endif %}
 }
-
-{% if caddy_tls_providers is defined %}
-{% for item in caddy_tls_providers %}
+{% for item in caddy_tls_providers | default([]) %}
 
 ({{ item.provider }}) {
-    tls {
-        {{ item.challenge_type }} {{ item.provider }} {{ item.provider_api_token }}
+	tls {
+		{{ item.challenge_type }} {{ item.provider }} {{ item.provider_api_token }}
 {% if item.resolver_ip is defined %}
-        resolvers {{ item.resolver_ip }}
+		resolvers {{ item.resolver_ip }}
 {% endif %}
-    }
+	}
 }
 {% endfor %}
-{% endif %}
-
-{% if caddy_endpoints is defined %}
-{% for endpoint in caddy_endpoints %}
+{% for endpoint in caddy_endpoints | default([]) %}
 
 # {{ endpoint.friendly_name }}
+{{ endpoint.fqdn }} {
+	import {{ endpoint.tls_provider }}
+{% if caddy_geoblock is defined %}
+	{{ render_geoblock(caddy_geoblock) }}
+{% endif %}
 {% if endpoint.fqdn.startswith("*") %}
-{{ endpoint.fqdn }} {
-    import {{ endpoint.tls_provider }}
-{% if caddy_geoblock is defined %}
-{{ render_geoblock(caddy_geoblock) }}
-{% endif %}
+{% for wildcard_endpoint in endpoint.wildcard_endpoints | default([]) %}
+{% set matcher = wildcard_endpoint.fqdn | replace('.', '_') %}
+{% set route = endpoint | ansible.builtin.combine(wildcard_endpoint) %}
 
-{% if endpoint.wildcard_endpoints is defined %}
-{% for wildcard_endpoint in endpoint.wildcard_endpoints %}
-    @{{ ( wildcard_endpoint.fqdn | split(".") )[0] }} host {{ wildcard_endpoint.fqdn }}
-    handle @{{ ( wildcard_endpoint.fqdn | split(".") )[0] }} {
-    log {
-        format transform "{common_log}"
-        output file /var/log/caddy/{{ wildcard_endpoint.fqdn }}/access.log {
-            mode 0644
-            roll_size 1mb
-            roll_keep 3
-        }
-    }
-{% if wildcard_endpoint.tls_insecure | default(false) %}
-        reverse_proxy {{ wildcard_endpoint.upstream }} {
-            transport http {
-                tls_insecure_skip_verify
-            }
-        }
-    }
-{% else %}
-        reverse_proxy {{ wildcard_endpoint.upstream }}
-    }
+	# {{ wildcard_endpoint.friendly_name | default(wildcard_endpoint.fqdn) }}
+{{ render_access_log(wildcard_endpoint.fqdn, '\t', true) }}
+	@{{ matcher }} host {{ wildcard_endpoint.fqdn }}
+	handle @{{ matcher }} {
+{% set protections = render_protections(route, '\t\t') %}
+{% if protections and protections | trim %}
+{{ protections }}
 {% endif %}
+{{ render_reverse_proxy(wildcard_endpoint, '\t\t') }}
+	}
 {% endfor %}
-{% endif %}
-    # Fallback for otherwise unhandled domains
-    handle {
-        abort
-    }
-}
+
+	# Fallback for otherwise unhandled domains
+	handle {
+		abort
+	}
 {% else %}
-{% if endpoint.tls_insecure | default(false) %}
-{{ endpoint.fqdn }} {
-{% if caddy_geoblock is defined %}
-{{ render_geoblock(caddy_geoblock) }}
+{% set protections = render_protections(endpoint, '\t') %}
+{% if protections and protections | trim %}
+{{ protections }}
 {% endif %}
-    reverse_proxy {{ endpoint.upstream }} {
-        transport http {
-            tls_insecure_skip_verify
-        }
-    }
-    log {
-        format transform "{common_log}"
-        output file /var/log/caddy/{{ endpoint.fqdn }}/access.log {
-            mode 0644
-            roll_size 1mb
-            roll_keep 3
-        }
-    }
-    import {{ endpoint.tls_provider }}
+{{ render_reverse_proxy(endpoint, '\t') }}
+{{ render_access_log(endpoint.fqdn, '\t') }}
+{% endif %}
 }
-{% else %}
-{{ endpoint.fqdn }} {
-{% if caddy_geoblock is defined %}
-{{ render_geoblock(caddy_geoblock) }}
-{% endif %}
-    reverse_proxy {{ endpoint.upstream }}
-    log {
-        format transform "{common_log}"
-        output file /var/log/caddy/{{ endpoint.fqdn }}/access.log {
-            mode 0644
-            roll_size 1mb
-            roll_keep 3
-        }
-    }
-    import {{ endpoint.tls_provider }}
-}
-{% endif %}
-{% endif %}
 {% endfor %}
-{% endif %}

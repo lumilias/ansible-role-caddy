@@ -1,116 +1,118 @@
 ---
-
-- name: install build dependencies for xcaddy
+- name: Install build dependencies for xcaddy
   ansible.builtin.package:
     name: "{{ caddy_build_dependencies[ansible_facts['os_family']] | default(caddy_build_dependencies['Default']) }}"
     state: present
     update_cache: true
 
-- name: Install geoipupdate DEB directly from GitHub
-  ansible.builtin.apt:
-    deb: "https://github.com/maxmind/geoipupdate/releases/download/v{{ geoip_version }}/geoipupdate_{{ geoip_version }}_linux_{{ ansible_facts['architecture'] | replace('x86_64', 'amd64') | replace('aarch64', 'arm64') }}.deb"
-    state: present
-    update_cache: true
-  when: ansible_facts['os_family'] == 'Debian'
+- name: Set Go build environment
+  ansible.builtin.set_fact:
+    _caddy_go_env:
+      PATH: "{{ ansible_facts['env']['PATH'] }}:/usr/local/go/bin:{{ caddy_build_gopath }}/bin"
+      GOPATH: "{{ caddy_build_gopath }}"
+      # Distribution Go packages may lag behind what Caddy requires and may
+      # pin GOTOOLCHAIN=local. "auto" lets Go fetch the toolchain go.mod needs.
+      GOTOOLCHAIN: auto
 
-- name: Install geoipupdate RPM directly from GitHub
-  ansible.builtin.yum:
-    name: "https://github.com/maxmind/geoipupdate/releases/download/v{{ geoip_version }}/geoipupdate_{{ geoip_version }}_linux_{{ ansible_facts['architecture'] | replace('x86_64', 'amd64') | replace('aarch64', 'arm64') }}.rpm"
-    state: present
-    disable_gpg_check: true
-  when: ansible_facts['os_family'] == 'RedHat'
-
-- name: Deploy GeoIP configuration file
-  ansible.builtin.copy:
-    dest: /etc/GeoIP.conf
-    owner: root
-    group: root
-    mode: '0640'
-    content: |
-      AccountID {{ maxmind_account_id }}
-      LicenseKey {{ maxmind_license_key }}
-      EditionIDs {{ maxmind_edition_ids }}
-
-- name: Run initial geoipupdate to download databases
+- name: Check installed xcaddy version
   ansible.builtin.command:
-    cmd: /usr/bin/geoipupdate
-  register: geoip_result
-  changed_when: "'Up to date' not in geoip_result.stdout"
+    cmd: "{{ caddy_build_gopath }}/bin/xcaddy version"
+  register: _caddy_xcaddy_installed
+  changed_when: false
+  failed_when: false
+  check_mode: false
 
-- name: Install cron (provides crontab)
-  ansible.builtin.package:
-    name: "{{ 'cronie' if ansible_facts['os_family'] == 'RedHat' else 'cron' }}"
-    state: present
-
-- name: Schedule weekly GeoIP database updates
-  ansible.builtin.cron:
-    name: "Weekly MaxMind GeoIP Update"
-    minute: "0"
-    hour: "3"
-    weekday: "1"
-    job: "/usr/bin/geoipupdate"
-
-- name: install xcaddy
+- name: Install xcaddy
   ansible.builtin.command:
-    cmd: go install github.com/caddyserver/xcaddy/cmd/xcaddy@latest
-    creates: "{{ caddy_build_gopath }}/bin/xcaddy"
-  environment:
-    PATH: "{{ ansible_facts['env']['PATH'] }}:/usr/local/go/bin:{{ caddy_build_gopath }}/bin"
-    GOPATH: "{{ caddy_build_gopath }}"
+    cmd: "go install github.com/caddyserver/xcaddy/cmd/xcaddy@{{ caddy_xcaddy_version }}"
+  environment: "{{ _caddy_go_env }}"
+  changed_when: true
+  when: >-
+    _caddy_xcaddy_installed.rc != 0 or
+    (caddy_xcaddy_version != 'latest' and
+     (_caddy_xcaddy_installed.stdout | regex_search('^v[^ ]+')) != caddy_xcaddy_version)
 
-- name: check latest caddy release
+- name: Check latest caddy release
   ansible.builtin.uri:
     url: https://api.github.com/repos/caddyserver/caddy/releases/latest
     return_content: true
     status_code: 200
-  register: caddy_latest_release
+  register: _caddy_latest_release
   changed_when: false
+  retries: 3
+  delay: 5
+  until: _caddy_latest_release.status == 200
+  check_mode: false
+  when: caddy_version == 'latest'
 
-- name: check installed caddy version
+- name: Set target caddy version
+  ansible.builtin.set_fact:
+    _caddy_target_version: >-
+      {{ _caddy_latest_release.json.tag_name if caddy_version == 'latest'
+         else ('v' ~ (caddy_version | string | regex_replace('^v', ''))) }}
+
+- name: Check installed caddy version
   ansible.builtin.command:
     cmd: "{{ caddy_binary_path }} version"
-  register: caddy_version
+  register: _caddy_installed_version
   changed_when: false
   failed_when: false
+  check_mode: false
 
-- name: check installed caddy modules
+- name: Check installed caddy modules
   ansible.builtin.command:
-    cmd: "{{ caddy_binary_path }} list-modules"
-  register: caddy_modules
+    cmd: "{{ caddy_binary_path }} list-modules --packages --versions"
+  register: _caddy_installed_modules
   changed_when: false
   failed_when: false
+  check_mode: false
 
-- name: identify missing caddy modules
+# Each line is "<module id> <version> <go package>". A plugin pinned as
+# package@version must match the version built into the binary.
+- name: Identify missing or outdated caddy modules
   ansible.builtin.set_fact:
-    caddy_missing_modules: "{{ caddy_required_plugins | map(attribute='module') | difference(caddy_modules.stdout_lines | default([])) }}"
+    _caddy_missing_modules: >-
+      {%- set lines = _caddy_installed_modules.stdout_lines | default([]) -%}
+      {%- set missing = [] -%}
+      {%- for plugin in caddy_required_plugins -%}
+        {%- set version = plugin.package.split('@')[1] if '@' in plugin.package else '' -%}
+        {%- set found = lines | select('match', '^' ~ (plugin.module | regex_escape) ~ '( |$)') | list -%}
+        {%- if found | length == 0 or (version and (' ' ~ version) not in found[0]) -%}
+          {%- set _ = missing.append(plugin.module) -%}
+        {%- endif -%}
+      {%- endfor -%}
+      {{ missing }}
 
-- name: build caddy with required plugins
+- name: Build caddy with required plugins
   ansible.builtin.command:
     cmd: >-
-      {{ caddy_build_gopath }}/bin/xcaddy build
+      {{ caddy_build_gopath }}/bin/xcaddy build {{ _caddy_target_version }}
       --output {{ caddy_binary_path }}
       --with {{ caddy_required_plugins | map(attribute='package') | join(' --with ') }}
+  environment: "{{ _caddy_go_env }}"
+  register: _caddy_build
+  changed_when: true
   when: >-
-    caddy_version.rc != 0 or
-    (caddy_version.stdout | regex_search('^v[^ ]+')) != caddy_latest_release.json.tag_name or
-    caddy_missing_modules | length > 0
-  notify: restart caddy
-  environment:
-    PATH: "{{ ansible_facts['env']['PATH'] }}:/usr/local/go/bin:{{ caddy_build_gopath }}/bin"
-    GOPATH: "{{ caddy_build_gopath }}"
+    _caddy_installed_version.rc != 0 or
+    (_caddy_installed_version.stdout | regex_search('^v[^ ]+')) != _caddy_target_version or
+    _caddy_missing_modules | length > 0
+  notify: Restart caddy
 
-- name: ensure caddy binary is executable
+- name: Ensure caddy binary is executable
   ansible.builtin.file:
     path: "{{ caddy_binary_path }}"
-    mode: '0755'
+    mode: "0755"
     owner: root
     group: root
 
-- name: restore SELinux context on caddy binary
+- name: Restore SELinux context on caddy binary
   ansible.builtin.command:
     cmd: restorecon -v "{{ caddy_binary_path }}"
-  when: ansible_facts['selinux']['status'] | default('disabled') == 'enabled'
-  changed_when: true
+  register: _caddy_restorecon
+  changed_when: "'Relabeled' in _caddy_restorecon.stdout"
+  when:
+    - ansible_facts['selinux']['status'] | default('disabled') == 'enabled'
+    - _caddy_build is changed
 
 - name: Ensure caddy group exists
   ansible.builtin.group:
@@ -121,33 +123,16 @@
   ansible.builtin.user:
     name: "{{ caddy_user }}"
     group: "{{ caddy_group }}"
+    system: true
+    shell: /usr/sbin/nologin
+    home: "{{ caddy_home }}"
+    create_home: true
+    comment: Caddy web server
 
-- name: install caddy systemd service
-  template:
-    src: caddy.service.j2
-    dest: /etc/systemd/system/caddy.service
-    owner: root
-    group: root
-    mode: 0644
-
-- name: create caddy log directory
-  file:
-    path: "{{ caddy_log_path }}"
+- name: Ensure caddy home directory exists
+  ansible.builtin.file:
+    path: "{{ caddy_home }}"
     state: directory
     owner: "{{ caddy_user }}"
     group: "{{ caddy_group }}"
-    mode: 0755
-
-- name: touch caddy.log
-  ansible.builtin.file:
-    path: "{{ caddy_log_path }}/caddy.log"
-    state: touch
-    owner: "{{ caddy_user }}"
-    group: "{{ caddy_group }}"
-    mode: 0755
-
-- name: restart caddy service
-  ansible.builtin.systemd:
-    name: caddy
-    daemon_reload: true
-    enabled: yes
+    mode: "0750"

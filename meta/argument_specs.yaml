@@ -1,0 +1,192 @@
+---
+argument_specs:
+  main:
+    short_description: Build, install and configure Caddy as a reverse proxy
+    options:
+      caddy_binary_path:
+        type: path
+        default: /usr/local/bin/caddy
+        description: Caddy executable.
+      caddyfile_path:
+        type: path
+        default: /etc/caddy
+        description: Directory containing the Caddyfile.
+      caddy_user:
+        type: str
+        default: caddy
+        description: System user that runs Caddy.
+      caddy_group:
+        type: str
+        default: caddy
+        description: System group for Caddy.
+      caddy_home:
+        type: path
+        default: /var/lib/caddy
+        description: Home directory of the Caddy user, where certificates are stored.
+      caddy_log_path:
+        type: path
+        default: /var/log/caddy
+        description: Caddy log directory.
+      caddy_log_mode:
+        type: str
+        default: "0640"
+        description: Mode for Caddy log files.
+      caddy_log_dir_mode:
+        type: str
+        default: "0750"
+        description: Mode for Caddy log folders.
+      caddy_admin_socket:
+        type: str
+        default: /run/caddy/admin.sock
+        description: Unix socket for the admin API. Empty keeps Caddy's default of localhost:2019.
+      caddy_trusted_proxies:
+        type: list
+        elements: str
+        default: []
+        description: CIDRs of proxies whose client IP headers Caddy trusts.
+      caddy_client_ip_headers:
+        type: list
+        elements: str
+        default: []
+        description: Headers to read the client IP from for trusted proxies, such as C(CF-Connecting-IP).
+      caddy_server_timeouts:
+        type: dict
+        default: {}
+        description: Global server timeouts, keyed by Caddy timeout name (C(read_header), C(idle) and so on).
+      caddy_security_headers:
+        type: dict
+        default: {}
+        description: >-
+          Response headers for every site, as field and value. Use the C(?) prefix to set a default and
+          C(-) with an empty value to delete.
+      caddy_rate_limit:
+        type: dict
+        default: {}
+        description: Default per-client rate limit for every site, with C(events), C(window) and optional C(paths) and C(methods).
+      caddy_version:
+        type: str
+        default: latest
+        description: Caddy release to build, either C(latest) or a tag such as C(v2.10.0).
+      caddy_xcaddy_version:
+        type: str
+        default: latest
+        description: xcaddy release to install, either C(latest) or a tag such as C(v0.4.4).
+      caddy_acme_email:
+        type: str
+        default: ""
+        description: Optional email address for ACME account registration.
+      caddy_build_gopath:
+        type: path
+        default: /root/go
+        description: GOPATH on the managed host where xcaddy is installed and Caddy is built.
+      caddy_required_plugins:
+        type: list
+        elements: dict
+        description: Go packages and module names used to check and build Caddy.
+        options:
+          package:
+            type: str
+            required: true
+          module:
+            type: str
+            required: true
+      caddy_build_dependencies:
+        type: dict
+        description: Build packages keyed by OS family, with a C(Default) fallback.
+      caddy_geoip_enabled:
+        type: bool
+        description: Install GeoIP databases and schedule weekly updates. Defaults to true when C(caddy_geoblock) is defined.
+      caddy_geoip_database_dir:
+        type: path
+        default: /usr/share/GeoIP
+        description: Directory where geoipupdate stores databases.
+      geoip_version:
+        type: str
+        description: geoipupdate release version, such as C(7.1.0). Required when GeoIP is enabled.
+      maxmind_account_id:
+        type: str
+        description: MaxMind account ID. Required when GeoIP is enabled.
+      maxmind_license_key:
+        type: str
+        no_log: true
+        description: MaxMind license key. Required when GeoIP is enabled.
+      maxmind_edition_ids:
+        type: str
+        description: Space-separated GeoIP edition IDs, such as C(GeoLite2-Country). Required when GeoIP is enabled.
+      caddy_tls_providers:
+        type: list
+        elements: dict
+        description: Named Caddy TLS snippets referenced by endpoints.
+        options:
+          provider:
+            type: str
+            required: true
+          challenge_type:
+            type: str
+            required: true
+          provider_api_token:
+            type: str
+            required: true
+            no_log: true
+          resolver_ip:
+            type: str
+      caddy_endpoints:
+        type: list
+        elements: dict
+        description: HTTPS reverse-proxy sites.
+        options:
+          friendly_name:
+            type: str
+            required: true
+          fqdn:
+            type: str
+            required: true
+          upstream:
+            type: str
+          tls_insecure:
+            type: bool
+            default: false
+          tls_provider:
+            type: str
+            required: true
+          allowed_remote_ips:
+            type: list
+            elements: str
+            description: Only accept connections from these CIDRs; others are aborted.
+          rate_limit:
+            type: raw
+            description: Rate limit for this site, replacing C(caddy_rate_limit). C(false) turns it off.
+          security_headers:
+            type: bool
+            default: true
+            description: Apply C(caddy_security_headers) to this site.
+          wildcard_endpoints:
+            type: list
+            elements: dict
+            options:
+              friendly_name:
+                type: str
+                required: true
+              fqdn:
+                type: str
+                required: true
+              upstream:
+                type: str
+                required: true
+              tls_insecure:
+                type: bool
+                default: false
+              allowed_remote_ips:
+                type: list
+                elements: str
+                description: Only accept connections from these CIDRs; others are aborted.
+              rate_limit:
+                type: raw
+                description: Rate limit for this site, replacing C(caddy_rate_limit). C(false) turns it off.
+              security_headers:
+                type: bool
+                default: true
+                description: Apply C(caddy_security_headers) to this site.
+      caddy_geoblock:
+        type: dict
+        description: Geoblock options added to every site. See the README for supported keys.

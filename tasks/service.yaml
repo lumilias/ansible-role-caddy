@@ -1,0 +1,16 @@
+---
+- name: Install caddy systemd service
+  ansible.builtin.template:
+    src: caddy.service.j2
+    dest: /etc/systemd/system/caddy.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart caddy
+
+- name: Ensure caddy service is enabled and started
+  ansible.builtin.systemd:
+    name: caddy
+    daemon_reload: true
+    enabled: true
+    state: started

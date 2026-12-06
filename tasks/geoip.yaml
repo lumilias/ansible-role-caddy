@@ -1,0 +1,81 @@
+---
+- name: Check GeoIP variables
+  ansible.builtin.assert:
+    that:
+      - geoip_version is defined and geoip_version | string | length > 0
+      - maxmind_account_id is defined and maxmind_account_id | string | length > 0
+      - maxmind_license_key is defined and maxmind_license_key | string | length > 0
+      - maxmind_edition_ids is defined and maxmind_edition_ids | string | length > 0
+    fail_msg: >-
+      geoip_version, maxmind_account_id, maxmind_license_key and
+      maxmind_edition_ids are required when caddy_geoip_enabled is true.
+    quiet: true
+
+- name: Set geoipupdate package facts
+  ansible.builtin.set_fact:
+    _caddy_geoip_pkg_ext: "{{ 'rpm' if ansible_facts['os_family'] == 'RedHat' else 'deb' }}"
+    _caddy_geoip_arch: "{{ ansible_facts['architecture'] | replace('x86_64', 'amd64') | replace('aarch64', 'arm64') }}"
+    _caddy_geoip_release_url: "https://github.com/maxmind/geoipupdate/releases/download/v{{ geoip_version }}"
+
+- name: Download geoipupdate package and verify its checksum
+  ansible.builtin.get_url:
+    url: "{{ _caddy_geoip_release_url }}/geoipupdate_{{ geoip_version }}_linux_{{ _caddy_geoip_arch }}.{{ _caddy_geoip_pkg_ext }}"
+    dest: "/var/tmp/geoipupdate_{{ geoip_version }}_linux_{{ _caddy_geoip_arch }}.{{ _caddy_geoip_pkg_ext }}"
+    checksum: "sha256:{{ _caddy_geoip_release_url }}/geoipupdate_{{ geoip_version }}_checksums.txt"
+    mode: "0644"
+  register: _caddy_geoip_package
+
+- name: Install geoipupdate DEB
+  ansible.builtin.apt:
+    deb: "{{ _caddy_geoip_package.dest }}"
+    state: present
+  when: ansible_facts['os_family'] == 'Debian'
+
+# The RPM is unsigned; its integrity is verified by the checksum above.
+- name: Install geoipupdate RPM
+  ansible.builtin.dnf:
+    name: "{{ _caddy_geoip_package.dest }}"
+    state: present
+    disable_gpg_check: true
+  when: ansible_facts['os_family'] == 'RedHat'
+
+- name: Deploy GeoIP configuration file
+  ansible.builtin.copy:
+    dest: /etc/GeoIP.conf
+    owner: root
+    group: root
+    mode: "0640"
+    content: |
+      # {{ ansible_managed }}
+      AccountID {{ maxmind_account_id }}
+      LicenseKey {{ maxmind_license_key }}
+      EditionIDs {{ maxmind_edition_ids }}
+      DatabaseDirectory {{ caddy_geoip_database_dir }}
+  no_log: true
+
+- name: Ensure GeoIP database directory exists
+  ansible.builtin.file:
+    path: "{{ caddy_geoip_database_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# Later updates are handled by the cron job below.
+- name: Run initial geoipupdate to download databases
+  ansible.builtin.command:
+    cmd: /usr/bin/geoipupdate
+    creates: "{{ caddy_geoip_database_dir }}/{{ (maxmind_edition_ids | string).split() | first }}.mmdb"
+
+- name: Install cron (provides crontab)
+  ansible.builtin.package:
+    name: "{{ 'cronie' if ansible_facts['os_family'] == 'RedHat' else 'cron' }}"
+    state: present
+
+- name: Schedule weekly GeoIP database updates
+  ansible.builtin.cron:
+    name: "Weekly MaxMind GeoIP Update"
+    minute: "0"
+    hour: "3"
+    weekday: "1"
+    job: "/usr/bin/geoipupdate"

@@ -19,6 +19,9 @@ caddy_admin_socket: /run/caddy/admin.sock
 caddy_version: latest
 # xcaddy release to install: "latest" or a tag such as "v0.4.4".
 caddy_xcaddy_version: latest
+# Optional GitHub token for the "latest" release lookup. Unauthenticated
+# requests are limited to 60 an hour per IP address.
+caddy_github_token: ""
 
 # Optional email address used for ACME account registration.
 caddy_acme_email: ""

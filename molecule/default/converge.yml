@@ -4,3 +4,6 @@
   become: true
   roles:
     - role: "{{ lookup('env', 'MOLECULE_PROJECT_DIRECTORY') | basename }}"
+      # Shared CI runners exhaust the unauthenticated GitHub API limit.
+      vars:
+        caddy_github_token: "{{ lookup('env', 'GITHUB_TOKEN') }}"

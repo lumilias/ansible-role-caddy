@@ -37,6 +37,7 @@
     url: https://api.github.com/repos/caddyserver/caddy/releases/latest
     return_content: true
     status_code: 200
+    headers: "{{ {'Authorization': 'Bearer ' ~ caddy_github_token} if caddy_github_token | length > 0 else {} }}"
   register: _caddy_latest_release
   changed_when: false
   retries: 3

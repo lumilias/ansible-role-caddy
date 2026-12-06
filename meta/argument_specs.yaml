@@ -71,6 +71,11 @@ argument_specs:
         type: str
         default: latest
         description: xcaddy release to install, either C(latest) or a tag such as C(v0.4.4).
+      caddy_github_token:
+        type: str
+        default: ""
+        no_log: true
+        description: Optional GitHub token for the C(latest) Caddy release lookup, to avoid the unauthenticated API rate limit.
       caddy_acme_email:
         type: str
         default: ""

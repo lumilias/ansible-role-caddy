@@ -52,6 +52,8 @@ consumer must strip any keys of its own before passing endpoints in.
   Read-only checks need `changed_when: false` and `check_mode: false`.
 - **Style.** Fully qualified module names, quoted file modes, `true`/`false`.
   `ansible-lint` runs with the `production` profile.
+- **Workflows.** Pin every action to a full commit SHA with a `# vX.Y.Z`
+  comment. Dependabot keeps them current; don't downgrade or switch back to tags.
 - **Writable paths.** The unit uses `ProtectSystem=strict`. If Caddy must write
   somewhere new, add it to `ReadWritePaths`. `ProtectHome=true` requires
   `caddy_home` to be outside `/home`.

@@ -27,7 +27,12 @@ geoblock {
 {% if wildcard_route %}
 {{ indent }}	hostnames {{ fqdn }}
 {% endif %}
-{{ indent }}	format transform "{common_log}"
+{# Common Log Format, but with client_ip (honours trusted_proxies) instead of
+   remote_ip, so sites behind a proxy log the real client. The time format
+   is only applied automatically for the {common_log} shortcut. #}
+{{ indent }}	format transform `{request>client_ip} - {user_id} [{ts}] "{request>method} {request>uri} {request>proto}" {status} {size}` {
+{{ indent }}		time_format "02/Jan/2006:15:04:05 -0700"
+{{ indent }}	}
 {{ indent }}	output file {{ caddy_log_path }}/{{ fqdn }}/access.log {
 {{ indent }}		mode {{ caddy_log_mode }}
 {{ indent }}		roll_size 1mb

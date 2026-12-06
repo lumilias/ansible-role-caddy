@@ -20,8 +20,15 @@ geoblock {
     }
 {%- endmacro %}
 
-{% macro render_access_log(fqdn, indent) -%}
+{#
+  `log` is a site-level directive. Under a wildcard site, `hostnames` limits a
+  logger to one route's hostname.
+#}
+{% macro render_access_log(fqdn, indent, wildcard_route=false) -%}
 {{ indent }}log {
+{% if wildcard_route %}
+{{ indent }}    hostnames {{ fqdn }}
+{% endif %}
 {{ indent }}    format transform "{common_log}"
 {{ indent }}    output file {{ caddy_log_path }}/{{ fqdn }}/access.log {
 {{ indent }}        mode {{ caddy_log_mode }}
@@ -150,10 +157,10 @@ geoblock {
 {% set route = endpoint | ansible.builtin.combine(wildcard_endpoint) %}
 
     # {{ wildcard_endpoint.friendly_name | default(wildcard_endpoint.fqdn) }}
+{{ render_access_log(wildcard_endpoint.fqdn, '    ', true) }}
     @{{ matcher }} host {{ wildcard_endpoint.fqdn }}
     handle @{{ matcher }} {
 {{ render_protections(route, '        ') }}
-{{ render_access_log(wildcard_endpoint.fqdn, '        ') }}
 {{ render_reverse_proxy(wildcard_endpoint, '        ') }}
     }
 {% endfor %}

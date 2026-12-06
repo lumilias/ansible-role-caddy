@@ -307,6 +307,11 @@ Paths are relative to `caddy_log_path` (default `/var/log/caddy`):
 - Regular endpoint access log: `<fqdn>/access.log`
 - Wildcard endpoint access log: `<wildcard_endpoint.fqdn>/access.log`
 
+Access logs use Common Log Format, with one difference: the first field is the
+client IP Caddy resolved (`request>client_ip`), not the address that connected.
+Behind a proxy listed in `caddy_trusted_proxies`, that is the real client taken
+from `caddy_client_ip_headers`; for direct connections the two are the same.
+
 ## Upgrading from earlier versions
 
 - The `caddy` user is now a system user with its home in `caddy_home`

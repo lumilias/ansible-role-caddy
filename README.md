@@ -130,11 +130,14 @@ The `tls_provider` on an endpoint must match a `provider` in
 |---|---|---|
 | `caddy_version` | `latest` | Caddy release to build: `latest` or a tag such as `v2.10.0` |
 | `caddy_xcaddy_version` | `latest` | xcaddy release to install: `latest` or a tag such as `v0.4.4` |
+| `caddy_github_token` | `""` | Optional GitHub token for the `latest` release lookup |
 | `caddy_acme_email` | `""` | Optional email address for ACME account registration |
 
 With `caddy_version: latest`, the role asks the GitHub API for the newest
 release on every run and rebuilds when a new one appears. Pin a tag to avoid
-unplanned upgrades and to stop depending on the GitHub API.
+unplanned upgrades and to stop depending on the GitHub API. Unauthenticated
+API requests are limited to 60 an hour per IP address; set
+`caddy_github_token` if a host shares its address with other GitHub clients.
 
 ### Caddy plugins
 

@@ -120,6 +120,30 @@
     name: "{{ caddy_group }}"
     system: true
 
+- name: Look up an existing caddy user
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ caddy_user }}"
+    fail_key: false
+
+- name: Check for an existing caddy home directory
+  ansible.builtin.stat:
+    path: "{{ caddy_home }}"
+  register: _caddy_home_stat
+
+# usermod cannot change the home of a user with running processes. Caddy's
+# certificates live under its home, so stop it and move the home to keep them.
+# The service tasks start it again.
+- name: Stop caddy to move its home directory
+  ansible.builtin.systemd:
+    name: caddy
+    state: stopped
+  when: _caddy_moving_home
+  vars:
+    _caddy_moving_home: >-
+      {{ (ansible_facts['getent_passwd'][caddy_user] | default(none)) is not none
+         and ansible_facts['getent_passwd'][caddy_user][4] != caddy_home }}
+
 - name: Add the caddy user
   ansible.builtin.user:
     name: "{{ caddy_user }}"
@@ -128,6 +152,8 @@
     shell: /usr/sbin/nologin
     home: "{{ caddy_home }}"
     create_home: true
+    # usermod -m refuses to move into a directory that already exists.
+    move_home: "{{ not _caddy_home_stat.stat.exists }}"
     comment: Caddy web server
 
 - name: Ensure caddy home directory exists

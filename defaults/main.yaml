@@ -4,6 +4,8 @@ caddyfile_path: /etc/caddy
 caddy_user: caddy
 caddy_group: caddy
 caddy_log_path: /var/log/caddy
+# GOPATH on the managed host for xcaddy and its builds (the role runs as root).
+caddy_build_gopath: /root/go
 caddy_required_plugins:
   - package: github.com/caddy-dns/cloudflare
     module: dns.providers.cloudflare

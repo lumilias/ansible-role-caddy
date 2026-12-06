@@ -53,10 +53,10 @@
 - name: install xcaddy
   ansible.builtin.command:
     cmd: go install github.com/caddyserver/xcaddy/cmd/xcaddy@latest
-    creates: "{{ lookup('env', 'HOME') }}/go/bin/xcaddy"
+    creates: "{{ caddy_build_gopath }}/bin/xcaddy"
   environment:
-    PATH: "{{ ansible_facts['env']['PATH'] }}:/usr/local/go/bin:{{ lookup('env', 'HOME') }}/go/bin"
-    GOPATH: "{{ lookup('env', 'HOME') }}/go"
+    PATH: "{{ ansible_facts['env']['PATH'] }}:/usr/local/go/bin:{{ caddy_build_gopath }}/bin"
+    GOPATH: "{{ caddy_build_gopath }}"
 
 - name: check latest caddy release
   ansible.builtin.uri:
@@ -87,7 +87,7 @@
 - name: build caddy with required plugins
   ansible.builtin.command:
     cmd: >-
-      {{ lookup('env', 'HOME') }}/go/bin/xcaddy build
+      {{ caddy_build_gopath }}/bin/xcaddy build
       --output {{ caddy_binary_path }}
       --with {{ caddy_required_plugins | map(attribute='package') | join(' --with ') }}
   when: >-
@@ -96,8 +96,8 @@
     caddy_missing_modules | length > 0
   notify: restart caddy
   environment:
-    PATH: "{{ ansible_facts['env']['PATH'] }}:/usr/local/go/bin:{{ lookup('env', 'HOME') }}/go/bin"
-    GOPATH: "{{ lookup('env', 'HOME') }}/go"
+    PATH: "{{ ansible_facts['env']['PATH'] }}:/usr/local/go/bin:{{ caddy_build_gopath }}/bin"
+    GOPATH: "{{ caddy_build_gopath }}"
 
 - name: ensure caddy binary is executable
   ansible.builtin.file:

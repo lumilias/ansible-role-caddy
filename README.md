@@ -120,6 +120,7 @@ The `tls_provider` on an endpoint must match a `provider` in
 |---|---|---|
 | `caddy_required_plugins` | Cloudflare, transform, rate limit, and geoblock modules | Go packages and module names used to check and build Caddy |
 | `caddy_build_dependencies` | Build tools for Debian, RedHat, or the Debian fallback | Packages required to install `xcaddy` and build Caddy |
+| `caddy_build_gopath` | `/root/go` | `GOPATH` on the managed host where `xcaddy` is installed and Caddy is built |
 
 Overrides should include both `package` and `module` keys:
 

@@ -67,7 +67,7 @@
   failed_when: false
   check_mode: false
 
-# Each line is "<module id> <go package> <version>". A plugin pinned as
+# Each line is "<module id> <version> <go package>". A plugin pinned as
 # package@version must match the version built into the binary.
 - name: Identify missing or outdated caddy modules
   ansible.builtin.set_fact:

@@ -46,7 +46,7 @@
     group: root
     mode: "0640"
     content: |
-      # {{ ansible_managed }}
+      # Managed by Ansible (lumilias.caddy). Local changes will be overwritten.
       AccountID {{ maxmind_account_id }}
       LicenseKey {{ maxmind_license_key }}
       EditionIDs {{ maxmind_edition_ids }}

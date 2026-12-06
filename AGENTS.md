@@ -52,6 +52,9 @@ consumer must strip any keys of its own before passing endpoints in.
   Read-only checks need `changed_when: false` and `check_mode: false`.
 - **Style.** Fully qualified module names, quoted file modes, `true`/`false`.
   `ansible-lint` runs with the `production` profile.
+- **`ansible_managed` only exists in the `template` module.** Using it in
+  `copy` content (or anywhere else) fails at run time with "'ansible_managed' is
+  undefined". Write a literal comment instead.
 - **Workflows.** Pin every action to a full commit SHA with a `# vX.Y.Z`
   comment. Dependabot keeps them current; don't downgrade or switch back to tags.
 - **Writable paths.** The unit uses `ProtectSystem=strict`. If Caddy must write
@@ -151,6 +154,10 @@ Cloudflare token. To confirm what a directive does, inspect
 
 Molecule (`molecule test`, Docker, Ubuntu 24.04 and Rocky 9) is the only check
 that exercises the systemd sandbox, the admin socket reload, and idempotency.
+It runs with `caddy_geoip_enabled: false` (no MaxMind credentials), so
+`tasks/geoip.yaml` is not covered: run any changed GeoIP task locally against a
+scratch destination before proposing it. It also only tests fresh installs, not
+upgrades from an older version of the role.
 CI runs it; run it locally when you change the unit file or task flow.
 
 If a check can't be run, say so in the review rather than implying it passed.

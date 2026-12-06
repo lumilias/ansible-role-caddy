@@ -29,11 +29,22 @@ provisioner:
           - provider: cloudflare
             challenge_type: dns
             provider_api_token: "0000000000000000000000000000000000000000"
+        caddy_server_timeouts:
+          read_header: 10s
+        caddy_security_headers:
+          "?X-Content-Type-Options": nosniff
+          "-Server": ""
+        caddy_rate_limit:
+          paths: [/login]
+          methods: [POST]
+          events: 10
+          window: 5m
         caddy_endpoints:
           - friendly_name: App
             fqdn: app.example.test
             upstream: "127.0.0.1:8080"
             tls_provider: cloudflare
+            allowed_remote_ips: [127.0.0.1/32]
           - friendly_name: Wildcard
             fqdn: "*.local.example.test"
             tls_provider: cloudflare

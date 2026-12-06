@@ -7,6 +7,13 @@ caddy_group: caddy
 # beneath it ($HOME/.local/share/caddy).
 caddy_home: /var/lib/caddy
 caddy_log_path: /var/log/caddy
+# Modes for Caddy's log files and log folders.
+caddy_log_mode: "0640"
+caddy_log_dir_mode: "0750"
+
+# Admin API unix socket. The unit's RuntimeDirectory creates /run/caddy for
+# the caddy user only. Set to "" to keep Caddy's default (localhost:2019).
+caddy_admin_socket: /run/caddy/admin.sock
 
 # Caddy release to build: "latest" or a tag such as "v2.10.0".
 caddy_version: latest
@@ -15,6 +22,24 @@ caddy_xcaddy_version: latest
 
 # Optional email address used for ACME account registration.
 caddy_acme_email: ""
+
+# Proxies whose client IP headers Caddy trusts (CIDRs), and which headers to
+# read the client IP from. Geoblocking and rate limiting use that client IP.
+caddy_trusted_proxies: []
+caddy_client_ip_headers: []
+
+# Global server timeouts, e.g. {read_header: 10s}. See Caddy's `timeouts`.
+caddy_server_timeouts: {}
+
+# Response headers added to every site, as field: value. Prefixes follow
+# Caddy's header directive: "?" sets a default, "-" (with an empty value)
+# deletes. An endpoint can opt out with `security_headers: false`.
+caddy_security_headers: {}
+
+# Default per-client rate limit for every site, e.g.
+# {events: 100, window: 1m, paths: [/login], methods: [POST]}.
+# An endpoint's `rate_limit` replaces it; `rate_limit: false` turns it off.
+caddy_rate_limit: {}
 
 # GOPATH on the managed host for xcaddy and its builds (the role runs as root).
 caddy_build_gopath: /root/go

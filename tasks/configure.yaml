@@ -26,7 +26,7 @@
     state: directory
     owner: "{{ caddy_user }}"
     group: "{{ caddy_group }}"
-    mode: "0755"
+    mode: "{{ caddy_log_dir_mode }}"
   loop: "{{ [caddy_log_path] + _caddy_site_log_dirs }}"
 
 # Pre-create log files as the caddy user. Caddyfile validation runs as root
@@ -37,7 +37,7 @@
     state: touch
     owner: "{{ caddy_user }}"
     group: "{{ caddy_group }}"
-    mode: "0644"
+    mode: "{{ caddy_log_mode }}"
     access_time: preserve
     modification_time: preserve
   loop: >-

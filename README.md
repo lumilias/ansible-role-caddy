@@ -16,7 +16,10 @@ Ubuntu 24.04.
 - Creates the `caddy` system user and group, with its home in `/var/lib/caddy`
 - Creates the log directories and log files for every site
 - Writes and validates `/etc/caddy/Caddyfile` (mode `0640`, group `caddy`)
-- Installs `/etc/systemd/system/caddy.service`, then enables and starts Caddy
+- Installs a sandboxed `/etc/systemd/system/caddy.service`, then enables and
+  starts Caddy
+- Moves Caddy's admin API from `localhost:2019` to a unix socket that only the
+  `caddy` user and group can reach
 - Reloads Caddy gracefully when the Caddyfile changes, and restarts it when the
   binary or unit file changes
 
@@ -117,6 +120,9 @@ The `tls_provider` on an endpoint must match a `provider` in
 | `caddy_group` | `caddy` | System group for Caddy |
 | `caddy_home` | `/var/lib/caddy` | Home of the `caddy` user, where Caddy stores certificates and ACME state |
 | `caddy_log_path` | `/var/log/caddy` | Caddy log directory |
+| `caddy_log_mode` | `0640` | Mode for Caddy log files |
+| `caddy_log_dir_mode` | `0750` | Mode for Caddy log folders |
+| `caddy_admin_socket` | `/run/caddy/admin.sock` | Admin API unix socket; `""` keeps Caddy's default of `localhost:2019` |
 
 ### Versions and global options
 
@@ -141,13 +147,19 @@ unplanned upgrades and to stop depending on the GitHub API.
 Builds run with `GOTOOLCHAIN=auto`, so Go downloads a newer toolchain when the
 distribution's Go package is older than Caddy requires.
 
-Overrides should include both `package` and `module` keys:
+Overrides should include both `package` and `module` keys. To pin a plugin,
+append `@<version>` to `package`, using a tag or a Go pseudo-version (not a
+branch name). The role rebuilds Caddy when the version built into the binary
+differs from the pin:
 
 ```yaml
 caddy_required_plugins:
-  - package: github.com/caddy-dns/cloudflare
+  - package: github.com/caddy-dns/cloudflare@v0.2.4
     module: dns.providers.cloudflare
 ```
+
+Unpinned plugins are built from their latest version, and only when Caddy is
+rebuilt for another reason.
 
 ### TLS providers
 
@@ -185,9 +197,14 @@ caddy_tls_providers:
 | `tls_insecure` | No | Skips upstream TLS certificate verification; defaults to `false` |
 | `tls_provider` | Yes | Provider name from `caddy_tls_providers` |
 | `wildcard_endpoints` | For wildcard FQDNs | Per-hostname routes beneath the wildcard |
+| `rate_limit` | No | Rate limit for this site, replacing `caddy_rate_limit`; `false` turns it off |
+| `security_headers` | No | Set `false` to skip `caddy_security_headers` for this site |
+| `allowed_remote_ips` | No | Only accept connections from these CIDRs; others are aborted |
 
 For wildcard endpoints, each entry in `wildcard_endpoints` supports
-`friendly_name`, `fqdn`, `upstream`, and `tls_insecure`.
+`friendly_name`, `fqdn`, `upstream`, `tls_insecure`, `rate_limit`,
+`security_headers`, and `allowed_remote_ips`. Routes inherit the last three from
+the wildcard endpoint unless they set their own.
 
 Without `tls_insecure: true`, Caddy verifies upstream TLS certificates.
 Wildcard domains with no matching `wildcard_endpoints` route are aborted.
@@ -232,6 +249,52 @@ regular and wildcard endpoint. Supported keys include:
 
 List-valued options can be YAML lists. `db_path` may be a string or a list;
 other list-valued options are joined into one geoblock directive per option.
+
+## Security options
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `caddy_trusted_proxies` | `[]` | CIDRs of proxies (such as a CDN) whose client IP headers Caddy trusts |
+| `caddy_client_ip_headers` | `[]` | Headers that carry the client IP from trusted proxies, such as `CF-Connecting-IP` |
+| `caddy_server_timeouts` | `{}` | Global server timeouts, such as `{read_header: 10s}` |
+| `caddy_security_headers` | `{}` | Response headers for every site |
+| `caddy_rate_limit` | `{}` | Default per-client rate limit for every site |
+
+Geoblocking and rate limiting use Caddy's client IP. When a site is behind a
+CDN, set `caddy_trusted_proxies` and `caddy_client_ip_headers`, or every
+request appears to come from the CDN. Connections from other addresses cannot
+spoof the header, because Caddy only reads it from trusted proxies. To accept a
+CDN-fronted site only through the CDN, also set the site's
+`allowed_remote_ips` to the CDN's ranges.
+
+`caddy_security_headers` uses the prefixes of Caddy's `header` directive. With
+`?`, a header is only added when the upstream app didn't set one:
+
+```yaml
+caddy_security_headers:
+  "?Strict-Transport-Security": "max-age=31536000"
+  "?X-Content-Type-Options": nosniff
+  "?Referrer-Policy": strict-origin-when-cross-origin
+  "-Server": ""
+```
+
+A rate limit counts requests per client IP. `events` and `window` are required;
+`paths` and `methods` limit it to matching requests, such as login endpoints:
+
+```yaml
+rate_limit:
+  paths: [/login]
+  methods: [POST]
+  events: 10
+  window: 5m
+```
+
+Clients over the limit get `429 Too Many Requests`.
+
+The systemd unit runs Caddy with a restricted sandbox: a read-only file system
+except `caddy_home` and `caddy_log_path`, no new privileges, only the
+`CAP_NET_BIND_SERVICE` and `CAP_NET_ADMIN` capabilities, and a system call
+filter. Check it with `systemd-analyze security caddy`.
 
 ## Logs
 

@@ -24,7 +24,7 @@ geoblock {
 {{ indent }}log {
 {{ indent }}    format transform "{common_log}"
 {{ indent }}    output file {{ caddy_log_path }}/{{ fqdn }}/access.log {
-{{ indent }}        mode 0644
+{{ indent }}        mode {{ caddy_log_mode }}
 {{ indent }}        roll_size 1mb
 {{ indent }}        roll_keep 3
 {{ indent }}    }
@@ -43,19 +43,85 @@ geoblock {
 {%- endif %}
 {%- endmacro %}
 
+{#
+  Per-site protections. `site` is an endpoint (or a wildcard route merged over
+  its parent). Each block is rendered only when configured.
+#}
+{% macro render_protections(site, indent) -%}
+{% set name = site.fqdn | regex_replace('[^A-Za-z0-9]', '_') %}
+{% set allowed = site.allowed_remote_ips | default([]) %}
+{% set rate = site.rate_limit if site.rate_limit is defined else caddy_rate_limit %}
+{% set headers = caddy_security_headers if site.security_headers | default(true) else {} %}
+{% if allowed | length > 0 %}
+{{ indent }}@{{ name }}_untrusted_source not remote_ip {{ allowed | join(' ') }}
+{{ indent }}abort @{{ name }}_untrusted_source
+{% endif %}
+{% if rate and rate | length > 0 %}
+{{ indent }}rate_limit {
+{{ indent }}    zone {{ name }} {
+{% if rate.paths is defined or rate.methods is defined %}
+{{ indent }}        match {
+{% if rate.paths is defined %}
+{{ indent }}            path {{ rate.paths | join(' ') }}
+{% endif %}
+{% if rate.methods is defined %}
+{{ indent }}            method {{ rate.methods | join(' ') }}
+{% endif %}
+{{ indent }}        }
+{% endif %}
+{{ indent }}        key {client_ip}
+{{ indent }}        events {{ rate.events }}
+{{ indent }}        window {{ rate.window }}
+{{ indent }}    }
+{{ indent }}}
+{% endif %}
+{% if headers | length > 0 %}
+{{ indent }}header {
+{% for field, value in headers.items() %}
+{% if value is none or value | string | length == 0 %}
+{{ indent }}    {{ field }}
+{% else %}
+{{ indent }}    {{ field }} "{{ value | replace('"', '\\"') }}"
+{% endif %}
+{% endfor %}
+{{ indent }}}
+{% endif %}
+{%- endmacro %}
+
 {
 {% if caddy_acme_email | default('') | length > 0 %}
     email {{ caddy_acme_email }}
 {% endif %}
+{% if caddy_admin_socket | default('') | length > 0 %}
+    # Admin API on a unix socket, reachable only by the caddy user and group.
+    admin unix/{{ caddy_admin_socket }}
+{% endif %}
     key_type p384
     log {
         output file {{ caddy_log_path }}/caddy.log {
-            mode 0644
+            mode {{ caddy_log_mode }}
             roll_size 1mb
             roll_keep 3
         }
         format json
     }
+{% if caddy_trusted_proxies | length > 0 or caddy_server_timeouts | length > 0 %}
+    servers {
+{% if caddy_trusted_proxies | length > 0 %}
+        trusted_proxies static {{ caddy_trusted_proxies | join(' ') }}
+{% if caddy_client_ip_headers | length > 0 %}
+        client_ip_headers {{ caddy_client_ip_headers | join(' ') }}
+{% endif %}
+{% endif %}
+{% if caddy_server_timeouts | length > 0 %}
+        timeouts {
+{% for option, value in caddy_server_timeouts.items() %}
+            {{ option }} {{ value }}
+{% endfor %}
+        }
+{% endif %}
+    }
+{% endif %}
 }
 
 {% for item in caddy_tls_providers | default([]) %}
@@ -81,10 +147,12 @@ geoblock {
 {% if endpoint.fqdn.startswith("*") %}
 {% for wildcard_endpoint in endpoint.wildcard_endpoints | default([]) %}
 {% set matcher = wildcard_endpoint.fqdn | replace('.', '_') %}
+{% set route = endpoint | ansible.builtin.combine(wildcard_endpoint) %}
 
     # {{ wildcard_endpoint.friendly_name | default(wildcard_endpoint.fqdn) }}
     @{{ matcher }} host {{ wildcard_endpoint.fqdn }}
     handle @{{ matcher }} {
+{{ render_protections(route, '        ') }}
 {{ render_access_log(wildcard_endpoint.fqdn, '        ') }}
 {{ render_reverse_proxy(wildcard_endpoint, '        ') }}
     }
@@ -95,6 +163,7 @@ geoblock {
         abort
     }
 {% else %}
+{{ render_protections(endpoint, '    ') }}
 {{ render_reverse_proxy(endpoint, '    ') }}
 {{ render_access_log(endpoint.fqdn, '    ') }}
 {% endif %}

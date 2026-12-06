@@ -61,17 +61,27 @@
 
 - name: Check installed caddy modules
   ansible.builtin.command:
-    cmd: "{{ caddy_binary_path }} list-modules"
+    cmd: "{{ caddy_binary_path }} list-modules --packages --versions"
   register: _caddy_installed_modules
   changed_when: false
   failed_when: false
   check_mode: false
 
-- name: Identify missing caddy modules
+# Each line is "<module id> <go package> <version>". A plugin pinned as
+# package@version must match the version built into the binary.
+- name: Identify missing or outdated caddy modules
   ansible.builtin.set_fact:
     _caddy_missing_modules: >-
-      {{ caddy_required_plugins | map(attribute='module')
-         | difference(_caddy_installed_modules.stdout_lines | default([])) }}
+      {%- set lines = _caddy_installed_modules.stdout_lines | default([]) -%}
+      {%- set missing = [] -%}
+      {%- for plugin in caddy_required_plugins -%}
+        {%- set version = plugin.package.split('@')[1] if '@' in plugin.package else '' -%}
+        {%- set found = lines | select('match', '^' ~ (plugin.module | regex_escape) ~ '( |$)') | list -%}
+        {%- if found | length == 0 or (version and (' ' ~ version) not in found[0]) -%}
+          {%- set _ = missing.append(plugin.module) -%}
+        {%- endif -%}
+      {%- endfor -%}
+      {{ missing }}
 
 - name: Build caddy with required plugins
   ansible.builtin.command:

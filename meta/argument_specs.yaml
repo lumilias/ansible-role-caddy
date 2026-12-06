@@ -27,6 +27,42 @@ argument_specs:
         type: path
         default: /var/log/caddy
         description: Caddy log directory.
+      caddy_log_mode:
+        type: str
+        default: "0640"
+        description: Mode for Caddy log files.
+      caddy_log_dir_mode:
+        type: str
+        default: "0750"
+        description: Mode for Caddy log folders.
+      caddy_admin_socket:
+        type: str
+        default: /run/caddy/admin.sock
+        description: Unix socket for the admin API. Empty keeps Caddy's default of localhost:2019.
+      caddy_trusted_proxies:
+        type: list
+        elements: str
+        default: []
+        description: CIDRs of proxies whose client IP headers Caddy trusts.
+      caddy_client_ip_headers:
+        type: list
+        elements: str
+        default: []
+        description: Headers to read the client IP from for trusted proxies, such as C(CF-Connecting-IP).
+      caddy_server_timeouts:
+        type: dict
+        default: {}
+        description: Global server timeouts, keyed by Caddy timeout name (C(read_header), C(idle) and so on).
+      caddy_security_headers:
+        type: dict
+        default: {}
+        description: >-
+          Response headers for every site, as field and value. Use the C(?) prefix to set a default and
+          C(-) with an empty value to delete.
+      caddy_rate_limit:
+        type: dict
+        default: {}
+        description: Default per-client rate limit for every site, with C(events), C(window) and optional C(paths) and C(methods).
       caddy_version:
         type: str
         default: latest
@@ -113,6 +149,17 @@ argument_specs:
           tls_provider:
             type: str
             required: true
+          allowed_remote_ips:
+            type: list
+            elements: str
+            description: Only accept connections from these CIDRs; others are aborted.
+          rate_limit:
+            type: raw
+            description: Rate limit for this site, replacing C(caddy_rate_limit). C(false) turns it off.
+          security_headers:
+            type: bool
+            default: true
+            description: Apply C(caddy_security_headers) to this site.
           wildcard_endpoints:
             type: list
             elements: dict
@@ -129,6 +176,17 @@ argument_specs:
               tls_insecure:
                 type: bool
                 default: false
+              allowed_remote_ips:
+                type: list
+                elements: str
+                description: Only accept connections from these CIDRs; others are aborted.
+              rate_limit:
+                type: raw
+                description: Rate limit for this site, replacing C(caddy_rate_limit). C(false) turns it off.
+              security_headers:
+                type: bool
+                default: true
+                description: Apply C(caddy_security_headers) to this site.
       caddy_geoblock:
         type: dict
         description: Geoblock options added to every site. See the README for supported keys.

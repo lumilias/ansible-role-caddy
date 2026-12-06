@@ -156,8 +156,12 @@ Molecule (`molecule test`, Docker, Ubuntu 24.04 and Rocky 9) is the only check
 that exercises the systemd sandbox, the admin socket reload, and idempotency.
 It runs with `caddy_geoip_enabled: false` (no MaxMind credentials), so
 `tasks/geoip.yaml` is not covered: run any changed GeoIP task locally against a
-scratch destination before proposing it. It also only tests fresh installs, not
-upgrades from an older version of the role.
+scratch destination before proposing it. Rocky 9 tests a fresh install;
+Ubuntu 24.04 first runs `prepare.yml`, which mimics a host set up by an older
+version of the role (a running caddy whose home is `/home/caddy`). Any task
+that changes existing state (users, paths, units) must handle that upgrade
+path: a deploy to the real host failed on it once (`usermod` refusing to move
+the home of a running user), which a fresh install never shows.
 CI runs it; run it locally when you change the unit file or task flow.
 
 If a check can't be run, say so in the review rather than implying it passed.

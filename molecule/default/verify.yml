@@ -55,3 +55,16 @@
       ansible.builtin.systemd:
         name: caddy
         state: reloaded
+
+    - name: Stat moved certificate stand-in
+      ansible.builtin.stat:
+        path: /var/lib/caddy/.local/share/caddy/marker
+      register: _marker
+      when: inventory_hostname == 'ubuntu2404'
+
+    - name: Check the old home was moved with its data
+      ansible.builtin.assert:
+        that:
+          - _marker.stat.exists
+          - _marker.stat.pw_name == 'caddy'
+      when: inventory_hostname == 'ubuntu2404'

@@ -1,0 +1,42 @@
+---
+# Simulate a host set up by an older version of the role on one platform:
+# a running caddy whose user's home is /home/caddy, holding its certificates.
+# The other platform tests a fresh install.
+- name: Prepare
+  hosts: ubuntu2404
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Create the caddy group
+      ansible.builtin.group:
+        name: caddy
+        system: true
+
+    - name: Create the caddy user with its old home
+      ansible.builtin.user:
+        name: caddy
+        group: caddy
+        system: true
+        home: /home/caddy
+        create_home: true
+
+    - name: Create Caddy's old data directory
+      ansible.builtin.file:
+        path: /home/caddy/.local/share/caddy
+        state: directory
+        owner: caddy
+        group: caddy
+        mode: "0700"
+
+    - name: Create a stand-in for Caddy's stored certificates
+      ansible.builtin.copy:
+        dest: /home/caddy/.local/share/caddy/marker
+        content: certificates
+        owner: caddy
+        group: caddy
+        mode: "0600"
+
+    - name: Run a process as caddy, as the old service would
+      ansible.builtin.command:
+        cmd: systemd-run --unit=caddy --uid=caddy sleep infinity
+      changed_when: true
